@@ -1,4 +1,4 @@
-from prometheus_client import Counter, Histogram, Gauge
+from prometheus_client import Counter, Gauge, Histogram
 
 DOWNLOAD_REQUESTS_TOTAL = Counter(
     "bot_download_requests_total",
