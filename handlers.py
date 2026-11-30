@@ -6,7 +6,7 @@ from aiogram import Bot, F, Router, types
 from aiogram.enums import ChatAction
 from aiogram.exceptions import TelegramBadRequest, TelegramRetryAfter
 from aiogram.filters import Command
-from aiogram.types import BufferedInputFile, URLInputFile
+from aiogram.types import BufferedInputFile, InputMediaVideo, URLInputFile
 
 from config import (
     MAX_CONCURRENT_DOWNLOADS,
@@ -14,8 +14,8 @@ from config import (
     RATE_LIMIT_WINDOW_SECONDS,
     logger,
 )
-from services import download_tiktok
-from utils import extract_tiktok_url
+from services import download_instagram, download_tiktok
+from utils import extract_media_url
 
 router = Router()
 
@@ -53,11 +53,12 @@ def _is_rate_limited(key: int) -> bool:
 async def cmd_start(message: types.Message):
     logger.info("Start command from user %s", message.from_user.id if message.from_user else "unknown")
     await message.answer(
-        "🎬 <b>TikTok Video Downloader</b>\n\n"
-        "Надішли посилання на TikTok відео\n\n"
+        "🎬 <b>TikTok &amp; Instagram Downloader</b>\n\n"
+        "Надішли посилання на TikTok або Instagram\n\n"
         "<b>Приклади посилань:</b>\n"
         "• https://vt.tiktok.com/xxx\n"
-        "• https://www.tiktok.com/@user/video/xxx\n\n"
+        "• https://www.tiktok.com/@user/video/xxx\n"
+        "• https://www.instagram.com/reel/xxx\n\n"
         "<b>Для груп:</b>\n"
         "Бот повинен бути адміністратором групи\n\n"
         "<i>Бот працює безкоштовно</i>",
@@ -69,11 +70,12 @@ async def cmd_start(message: types.Message):
 async def cmd_help(message: types.Message):
     await message.answer(
         "📖 <b>Інструкція</b>\n\n"
-        "Просто надішли посилання на TikTok\n"
-        "Бот автоматично завантажить відео\n\n"
+        "Просто надішли посилання на TikTok або Instagram\n"
+        "Бот автоматично завантажить медіа\n\n"
         "<b>Посилання мають виглядати так:</b>\n"
         "• https://vt.tiktok.com/xxx\n"
-        "• https://www.tiktok.com/@user/video/xxx\n\n"
+        "• https://www.tiktok.com/@user/video/xxx\n"
+        "• https://www.instagram.com/reel/xxx\n\n"
         "<b>Для груп:</b>\n"
         "Бот повинен бути адміністратором групи",
         parse_mode="HTML",
@@ -81,13 +83,14 @@ async def cmd_help(message: types.Message):
 
 
 @router.message(F.text | F.caption)
-async def handle_tiktok(message: types.Message, bot: Bot):
-    # Only messages that contain a real TikTok post link are processed.
-    # Everything else (YouTube, profile pages, random URLs) is ignored.
+async def handle_media(message: types.Message, bot: Bot):
+    # Only messages that contain a real TikTok/Instagram post link are
+    # processed. Everything else (profiles, tags, random URLs) is ignored.
     text = message.text or message.caption or ""
-    tiktok_url = extract_tiktok_url(text)
-    if not tiktok_url:
+    parsed = extract_media_url(text)
+    if not parsed:
         return
+    platform, media_url = parsed
 
     user_id = message.from_user.id if message.from_user else None
     chat_id = message.chat.id
@@ -100,7 +103,7 @@ async def handle_tiktok(message: types.Message, bot: Bot):
             await message.reply("⏳ Забагато запитів. Спробуй трохи пізніше.")
         return
 
-    logger.info("Processing TikTok URL from %s: %s", user_id, tiktok_url)
+    logger.info("Processing %s URL from %s: %s", platform, user_id, media_url)
 
     if not is_group and user_id:
         try:
@@ -112,12 +115,15 @@ async def handle_tiktok(message: types.Message, bot: Bot):
         async with _processing_semaphore:
             await bot.send_chat_action(chat_id=chat_id, action=ChatAction.TYPING)
 
-            result = await download_tiktok(tiktok_url)
+            if platform == "instagram":
+                result = await download_instagram(media_url)
+            else:
+                result = await download_tiktok(media_url)
 
             if not result or not result[0]:
-                logger.error("Failed to download: %s", tiktok_url)
+                logger.error("Failed to download: %s", media_url)
                 if is_group:
-                    await message.reply("Не вдалося завантажити відео")
+                    await message.reply("Не вдалося завантажити медіа")
                 else:
                     try:
                         await message.react(emoji="💔")
@@ -129,12 +135,23 @@ async def handle_tiktok(message: types.Message, bot: Bot):
 
             if isinstance(media_content, list):
                 await bot.send_chat_action(chat_id=chat_id, action=ChatAction.UPLOAD_PHOTO)
-                logger.info("Sending slideshow to %s", user_id)
+                logger.info("Sending media group(s) to %s", user_id)
 
                 for group in media_content:
                     # Telegram requires 2-10 items in a media group.
                     if len(group) == 1:
-                        await message.reply_photo(photo=group[0].media)
+                        item = group[0]
+                        if isinstance(item, InputMediaVideo):
+                            kwargs = {
+                                "video": item.media,
+                                "supports_streaming": True,
+                            }
+                            if item.width and item.height:
+                                kwargs["width"] = item.width
+                                kwargs["height"] = item.height
+                            await message.reply_video(**kwargs)
+                        else:
+                            await message.reply_photo(photo=item.media)
                     else:
                         await message.reply_media_group(media=group)
                     await asyncio.sleep(0.5)

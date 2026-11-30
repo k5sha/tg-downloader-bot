@@ -23,7 +23,8 @@ A lightweight, high-performance Telegram bot designed for asynchronous media dow
 ## Features ⚙️
 
 * **Asynchronous Core:** Non-blocking request handling powered by `aiogram` and `aiohttp`.
-* **Strict Link Validation:** Only valid TikTok post/share URLs are processed; profile links, other sites and random URLs are ignored.
+* **TikTok + Instagram:** Strict link validation — only valid TikTok and Instagram posts are processed; profile links, other sites and random URLs are ignored.
+* **Instagram Reels & Posts:** Videos, photos and carousels are supported. Instagram rate-limits anonymous requests from datacenter IPs, so optional cookies/proxy are available (see below).
 * **Cloud-Native Design:** Containerized for Kubernetes environments with native `livenessProbe` and `readinessProbe` support via `/healthz`.
 * **Hardened Security Context:** Operates in unprivileged mode with `readOnlyRootFilesystem`, dropped capabilities, and dedicated non-root UID `1001`.
 * **Edge-First Security:** Protection against scanners and unauthorized payloads using Cloudflare WAF IP filtering and Telegram `WEBHOOK_SECRET` header verification.
@@ -66,7 +67,19 @@ A lightweight, high-performance Telegram bot designed for asynchronous media dow
 | `RATE_LIMIT_MAX_REQUESTS` | Downloads allowed per user inside the window | `5` |
 | `RATE_LIMIT_WINDOW_SECONDS` | Rate-limit window in seconds | `60` |
 | `MAX_CONCURRENT_DOWNLOADS` | Maximum parallel download/send jobs | `3` |
+| `IG_COOKIES` | Optional Instagram session cookies (`sessionid=...; csrftoken=...`) or full Netscape cookie file content | empty |
+| `IG_COOKIES_FILE` | Optional path to a mounted Netscape `cookies.txt` (takes precedence over `IG_COOKIES`) | empty |
+| `IG_PROXY` | Optional proxy URL passed to yt-dlp for Instagram requests | empty |
 | `LOG_LEVEL` | Python logging level | `INFO` |
+
+### Instagram notes
+
+Instagram returns `HTTP 429 Too Many Requests` for anonymous requests coming from most
+datacenter/cloud IPs. If the bot logs `yt-dlp failed ... 429`, provide a logged-in
+session via `IG_COOKIES` (e.g. `sessionid=...; csrftoken=...; ds_user_id=...`) or mount
+a Netscape `cookies.txt` and set `IG_COOKIES_FILE`. `IG_PROXY` can be used instead of
+(or together with) cookies. Without them, Instagram downloads only work from IPs that
+Instagram does not block.
 
 
 ## Security Model 🔐

@@ -20,9 +20,16 @@ _T_PATH_RE = re.compile(r"^/t/[A-Za-z0-9_-]+/?$")
 # /ZSxxxxxxxx (vm/vt.tiktok.com short code)
 _SHORT_PATH_RE = re.compile(r"^/[A-Za-z0-9_-]+/?$")
 
+# instagram.com/reel/<code>, /p/<code>, /tv/<code>, optionally prefixed
+# with the author username (instagram.com/<user>/reel/<code>).
+_INSTAGRAM_HOSTS = {"instagram.com", "www.instagram.com", "m.instagram.com"}
+_IG_POST_PATH_RE = re.compile(
+    r"^/(?:[^/]+/)?(?P<kind>reel|reels|p|tv)/(?P<code>[A-Za-z0-9_-]+)/?$"
+)
 
-def _clean_url(raw: str) -> str | None:
-    """Validate a single URL and return its normalized form, or None."""
+
+def _clean_url(raw: str) -> tuple[str, str] | None:
+    """Validate a single URL and return (platform, normalized_url), or None."""
     candidate = raw.rstrip(_TRAILING_CHARS)
     try:
         parts = urlsplit(candidate)
@@ -41,26 +48,36 @@ def _clean_url(raw: str) -> str | None:
     host = (parts.hostname or "").lower()
     path = parts.path or "/"
 
+    # Query/fragment is always dropped (tracking params, share ids), so the
+    # same post is not downloaded twice.
     if host in _TIKTOK_SHORT_HOSTS:
         if not _SHORT_PATH_RE.match(path):
             return None
-    elif host in _TIKTOK_HOSTS:
+        return "tiktok", f"https://{host}{path}"
+
+    if host in _TIKTOK_HOSTS:
         if not (_POST_PATH_RE.match(path) or _T_PATH_RE.match(path)):
             return None
-    else:
-        return None
+        return "tiktok", f"https://{host}{path}"
 
-    # Always use https and drop query/fragment (tracking params, share ids),
-    # so the same video is not downloaded twice.
-    return f"https://{host}{path}"
+    if host in _INSTAGRAM_HOSTS:
+        match = _IG_POST_PATH_RE.match(path)
+        if not match:
+            return None
+        kind = match.group("kind")
+        if kind == "reels":
+            kind = "reel"
+        return "instagram", f"https://www.instagram.com/{kind}/{match.group('code')}/"
+
+    return None
 
 
-def extract_tiktok_url(text: str) -> str | None:
-    """Return the first valid TikTok video/post URL found in the text."""
+def extract_media_url(text: str) -> tuple[str, str] | None:
+    """Return (platform, url) for the first supported post found in the text."""
     if not text:
         return None
     for match in _URL_RE.finditer(text):
-        url = _clean_url(match.group(0))
-        if url:
-            return url
+        parsed = _clean_url(match.group(0))
+        if parsed:
+            return parsed
     return None
