@@ -1,13 +1,14 @@
 import logging
 import sys
-from aiohttp import web
-from prometheus_client import generate_latest, CONTENT_TYPE_LATEST
 
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
+from aiogram.client.session.aiohttp import AiohttpSession
 from aiogram.enums import ParseMode
 from aiogram.types import BotCommand
 from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
+from aiohttp import web
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
 from config import (
     BASE_WEBHOOK_URL,
@@ -26,6 +27,7 @@ logger = logging.getLogger(__name__)
 
 bot = Bot(
     token=BOT_TOKEN,
+    session=AiohttpSession(timeout=300),
     default=DefaultBotProperties(parse_mode=ParseMode.HTML)
 )
 dp = Dispatcher()
@@ -51,7 +53,7 @@ async def on_startup(bot: Bot):
         url=webhook_url,
         secret_token=WEBHOOK_SECRET,
         allowed_updates=["message"],
-        drop_pending_updates=True,
+        drop_pending_updates=False,
     )
     logger.info(f"🔗 Webhook successfully set to {webhook_url}")
 

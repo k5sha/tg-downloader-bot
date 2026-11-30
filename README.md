@@ -23,6 +23,7 @@ A lightweight, high-performance Telegram bot designed for asynchronous media dow
 ## Features ⚙️
 
 * **Asynchronous Core:** Non-blocking request handling powered by `aiogram` and `aiohttp`.
+* **Strict Link Validation:** Only valid TikTok post/share URLs are processed; profile links, other sites and random URLs are ignored.
 * **Cloud-Native Design:** Containerized for Kubernetes environments with native `livenessProbe` and `readinessProbe` support via `/healthz`.
 * **Hardened Security Context:** Operates in unprivileged mode with `readOnlyRootFilesystem`, dropped capabilities, and dedicated non-root UID `1001`.
 * **Edge-First Security:** Protection against scanners and unauthorized payloads using Cloudflare WAF IP filtering and Telegram `WEBHOOK_SECRET` header verification.
@@ -49,7 +50,7 @@ A lightweight, high-performance Telegram bot designed for asynchronous media dow
 1. **Telegram API** sends updates via HTTPS to `[https://api.k5sha.com/tg-bot/webhook](https://api.k5sha.com/tg-bot/webhook)`.
 2. **Cloudflare WAF** validates the incoming IP address against official Telegram CIDR ranges (`149.154.160.0/20`, `91.108.4.0/22`), dropping all other traffic at the network edge.
 3. **Traefik Ingress Controller** terminates TLS and routes traffic inside the K3s cluster.
-4. **aiogram Webhook Handler** verifies the secret token header (`X-Telegram-Bot-Api-Secret-Token`) and executes downloading tasks asynchronously using `/tmp` ephemeral storage.
+4. **aiogram Webhook Handler** verifies the secret token header (`X-Telegram-Bot-Api-Secret-Token`) and processes downloads asynchronously in memory, with per-user rate limiting.
 
 ## Environment Variables
 
@@ -60,7 +61,12 @@ A lightweight, high-performance Telegram bot designed for asynchronous media dow
 | `BASE_WEBHOOK_URL` | Public domain exposed to Telegram | `https://api.k5sha.com` |
 | `WEBHOOK_PATH` | Path endpoint for update delivery | `/tg-bot/webhook` |
 | `BOT_TOKEN` | API Token retrieved from `@BotFather` | `123456789:ABC...` |
-| `WEBHOOK_SECRET` | Secret key used to verify Telegram origin | Mounted from K8s Secret |
+| `WEBHOOK_SECRET` | Secret key used to verify Telegram origin (required) | Mounted from K8s Secret |
+| `MAX_VIDEO_SIZE_MB` | Maximum downloadable video size in megabytes | `50` |
+| `RATE_LIMIT_MAX_REQUESTS` | Downloads allowed per user inside the window | `5` |
+| `RATE_LIMIT_WINDOW_SECONDS` | Rate-limit window in seconds | `60` |
+| `MAX_CONCURRENT_DOWNLOADS` | Maximum parallel download/send jobs | `3` |
+| `LOG_LEVEL` | Python logging level | `INFO` |
 
 
 ## Security Model 🔐
