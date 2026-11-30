@@ -7,8 +7,8 @@ Telegram bot (aiogram 3 + aiohttp) that downloads TikTok videos/slideshows. Webh
 - Flat package at repo root, absolute imports (`from config import ...`). Everything runs from the repo root (`WORKDIR /app`); no `src/`, no packaging, no `__init__.py`.
 - `main.py` is the only entrypoint. It registers `/healthz`, `/metrics` and mounts the Telegram webhook at `WEBHOOK_PATH`, then calls `web.run_app`. **There is no polling** — do not add `dp.start_polling()`.
 - `handlers.py` — Telegram handlers, per-user sliding-window rate limit, global download semaphore.
-- `services.py` — TikWM (`www.tikwm.com`) client, in-memory media downloads, slideshow-only cache, Prometheus metrics.
-- `utils.py` — strict TikTok URL extraction. Only `@user/video|photo/<id>`, `/t/<code>` and `vt.`/`vm.tiktok.com/<code>` are accepted; anything else returns `None` and is silently ignored. Do not widen this to "any URL".
+- `services.py` — TikWM (`www.tikwm.com`) client for TikTok, `yt-dlp` subprocess for Instagram metadata, in-memory media downloads, slideshow-only cache, Prometheus metrics.
+- `utils.py` — strict TikTok/Instagram URL extraction. TikTok: `@user/video|photo/<id>`, `/t/<code>`, `vt.`/`vm.tiktok.com/<code>`. Instagram: `reel|p|tv/<code>`, optional `/<username>/` prefix. Anything else returns `None` and is silently ignored. Do not widen this to "any URL".
 - `config.py` owns all env vars and configures logging from `LOG_LEVEL`; import the shared `logger` from `config` instead of calling `logging.basicConfig` again (the one in `main.py` is a no-op). `services.py` uses its own module logger.
 
 Code must stay Python 3.11-compatible (Docker/CI use 3.11; local interpreters may be newer).
@@ -38,7 +38,8 @@ CI also runs hadolint (`failure-threshold: error`) and a Trivy fs scan failing o
 ## Behaviors that must not regress
 
 - Never run `python main.py` with the production `BOT_TOKEN`: startup calls `set_webhook()` and repoints the live bot to `BASE_WEBHOOK_URL`. Local runs need a test bot and public HTTPS URL.
-- Media flows entirely in memory; the pod uses `readOnlyRootFilesystem` with only `/tmp` writable. Do not reintroduce temp files, ffmpeg, OpenCV or yt-dlp — they were deliberately removed. Videos go as `BufferedInputFile` (works past Telegram's 20 MB URL limit); audio still uses `URLInputFile` and is best-effort only.
+- Media flows entirely in memory; the pod uses `readOnlyRootFilesystem` with only `/tmp` writable. Do not reintroduce temp media files, ffmpeg or OpenCV. `yt-dlp` exists **only** for Instagram metadata resolution (`python -m yt_dlp --dump-single-json`, then aiohttp streams the direct media URL); never let it download files or become a general-purpose fallback.
+- Instagram blocks anonymous requests from datacenter IPs with HTTP 429 (verified from this cluster). Production support therefore relies on optional `IG_COOKIES` / `IG_COOKIES_FILE` / `IG_PROXY`; do not "fix" a 429 by disabling TLS verification or retrying in a loop.
 - Hard size caps: `MAX_VIDEO_SIZE_MB` (default 50) for video, 10 MB per slideshow photo. Only slideshows are cached (600 s TTL, 32 entries, ≤4 MB). Never cache videos.
 - Telegram rejects media groups with 1 item: chunk to 2–10 and send single photos via `reply_photo`.
 - User-facing bot strings are Ukrainian; code, comments and logs are English.

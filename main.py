@@ -13,6 +13,9 @@ from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from config import (
     BASE_WEBHOOK_URL,
     BOT_TOKEN,
+    IG_COOKIES,
+    IG_COOKIES_FILE,
+    IG_PROXY,
     WEB_SERVER_HOST,
     WEB_SERVER_PORT,
     WEBHOOK_PATH,
@@ -43,6 +46,11 @@ async def set_commands(bot: Bot):
 async def on_startup(bot: Bot):
     """Executes on web server startup"""
     logger.info("🚀 Bot starting webhook...")
+    if not (IG_COOKIES or IG_COOKIES_FILE or IG_PROXY):
+        logger.warning(
+            "Instagram cookies/proxy are not configured; "
+            "Instagram may reject downloads from this server with HTTP 429"
+        )
     bot_info = await bot.get_me()
     logger.info(f"🤖 Bot: @{bot_info.username} (ID: {bot_info.id})")
     
